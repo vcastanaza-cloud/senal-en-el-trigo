@@ -1,0 +1,875 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>La Señal en el Trigo — Web Serial</title>
+<link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,300;0,400;0,600;1,300;1,400&family=EB+Garamond:ital,wght@0,400;0,500;1,400&family=Spectral+SC:wght@200;300;400&display=swap" rel="stylesheet">
+<style>
+*, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+:root {
+  --night:    #080705;
+  --deep:     #0e0d0a;
+  --surface:  #161410;
+  --card:     #1c1a15;
+  --border:   rgba(180,148,58,0.18);
+  --gold:     #b4943a;
+  --gold-hi:  #d4af6a;
+  --gold-dim: rgba(180,148,58,0.35);
+  --wheat:    #e8dfc8;
+  --wheat-dim:rgba(232,223,200,0.55);
+  --muted:    rgba(232,223,200,0.35);
+  --danger:   #8b3a2a;
+  --r: 10px;
+}
+
+html { scroll-behavior: smooth; }
+
+body {
+  background: var(--night);
+  color: var(--wheat);
+  font-family: 'EB Garamond', Georgia, serif;
+  font-size: 18px;
+  line-height: 1.8;
+  overflow-x: hidden;
+}
+
+/* ── grain overlay ── */
+body::before {
+  content: '';
+  position: fixed;
+  inset: 0;
+  background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 200 200' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='4' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)' opacity='0.04'/%3E%3C/svg%3E");
+  pointer-events: none;
+  z-index: 1000;
+  opacity: 0.6;
+}
+
+/* ══ HERO ══ */
+.hero {
+  min-height: 100vh;
+  display: grid;
+  place-items: center;
+  position: relative;
+  padding: 4rem 2rem;
+  overflow: hidden;
+}
+
+/* Starfield canvas */
+.stars-bg {
+  position: absolute;
+  inset: 0;
+  background:
+    radial-gradient(1px 1px at  7% 12%, #fff 0%, transparent 100%),
+    radial-gradient(1px 1px at 19% 68%, #fff 0%, transparent 100%),
+    radial-gradient(1.5px 1.5px at 31% 35%, var(--wheat) 0%, transparent 100%),
+    radial-gradient(1px 1px at 44% 85%, #fff 0%, transparent 100%),
+    radial-gradient(1px 1px at 58% 22%, #fff 0%, transparent 100%),
+    radial-gradient(1.5px 1.5px at 67% 55%, var(--wheat) 0%, transparent 100%),
+    radial-gradient(1px 1px at 79% 10%, #fff 0%, transparent 100%),
+    radial-gradient(1px 1px at 88% 78%, #fff 0%, transparent 100%),
+    radial-gradient(1px 1px at  3% 90%, #fff 0%, transparent 100%),
+    radial-gradient(1px 1px at 24% 47%, #fff 0%, transparent 100%),
+    radial-gradient(1px 1px at 52%  8%, #fff 0%, transparent 100%),
+    radial-gradient(1.5px 1.5px at 41% 61%, #f0e8d0 0%, transparent 100%),
+    radial-gradient(1px 1px at 73% 93%, #fff 0%, transparent 100%),
+    radial-gradient(1px 1px at 95% 44%, #fff 0%, transparent 100%),
+    radial-gradient(1px 1px at 15% 30%, #fff 0%, transparent 100%),
+    radial-gradient(1px 1px at 36% 74%, #fff 0%, transparent 100%),
+    radial-gradient(1.5px 1.5px at 82% 26%, var(--wheat) 0%, transparent 100%),
+    radial-gradient(1px 1px at 62% 48%, #fff 0%, transparent 100%),
+    radial-gradient(1px 1px at  9% 55%, #fff 0%, transparent 100%),
+    radial-gradient(1px 1px at 48% 18%, #fff 0%, transparent 100%);
+  opacity: 0;
+  animation: fadeIn 3s ease 0.3s forwards;
+}
+
+/* Crop circle SVG glow center */
+.circle-glow {
+  position: absolute;
+  width: 520px; height: 520px;
+  border-radius: 50%;
+  background: radial-gradient(circle, rgba(180,148,58,0.07) 0%, transparent 65%);
+  top: 50%; left: 50%;
+  transform: translate(-50%, -50%);
+  animation: breathe 9s ease-in-out infinite;
+}
+
+.crop-rings {
+  position: absolute;
+  top: 50%; left: 50%;
+  transform: translate(-50%, -50%);
+  animation: slowSpin 120s linear infinite;
+}
+
+.crop-rings circle {
+  fill: none;
+  stroke: var(--gold);
+  stroke-dasharray: 4 18;
+}
+
+@keyframes breathe {
+  0%,100% { transform: translate(-50%,-50%) scale(1);   opacity: 0.6; }
+  50%      { transform: translate(-50%,-50%) scale(1.08); opacity: 1;   }
+}
+@keyframes slowSpin { to { transform: translate(-50%,-50%) rotate(360deg); } }
+@keyframes fadeIn   { to { opacity: 1; } }
+@keyframes riseUp {
+  from { opacity: 0; transform: translateY(28px); }
+  to   { opacity: 1; transform: translateY(0); }
+}
+
+/* Hero content */
+.hero-inner {
+  position: relative;
+  z-index: 2;
+  text-align: center;
+  max-width: 760px;
+}
+
+.serial-label {
+  font-family: 'Spectral SC', serif;
+  font-weight: 200;
+  font-size: 0.7rem;
+  letter-spacing: 0.45em;
+  color: var(--gold);
+  text-transform: uppercase;
+  opacity: 0;
+  animation: riseUp 1.5s ease 0.6s forwards;
+  margin-bottom: 1.8rem;
+}
+
+.hero-title {
+  font-family: 'Cormorant Garamond', serif;
+  font-weight: 300;
+  font-size: clamp(3rem, 8vw, 6rem);
+  line-height: 1.05;
+  letter-spacing: 0.02em;
+  color: var(--wheat);
+  opacity: 0;
+  animation: riseUp 1.8s ease 1s forwards;
+  margin-bottom: 0.4rem;
+}
+
+.hero-title em {
+  font-style: italic;
+  color: var(--gold-hi);
+}
+
+.hero-subtitle {
+  font-family: 'Cormorant Garamond', serif;
+  font-size: clamp(1rem, 2.5vw, 1.35rem);
+  font-style: italic;
+  font-weight: 300;
+  color: var(--wheat-dim);
+  opacity: 0;
+  animation: riseUp 1.8s ease 1.4s forwards;
+  margin-bottom: 2.8rem;
+  letter-spacing: 0.03em;
+}
+
+.hero-hook {
+  font-size: clamp(0.95rem, 2vw, 1.05rem);
+  color: var(--wheat-dim);
+  max-width: 540px;
+  margin: 0 auto 3rem;
+  line-height: 1.9;
+  opacity: 0;
+  animation: riseUp 1.8s ease 1.8s forwards;
+}
+
+.cta-group {
+  display: flex;
+  gap: 1rem;
+  justify-content: center;
+  flex-wrap: wrap;
+  opacity: 0;
+  animation: riseUp 1.8s ease 2.2s forwards;
+}
+
+.btn-primary {
+  background: var(--gold);
+  color: var(--night);
+  border: none;
+  border-radius: 2px;
+  padding: 0.85rem 2.2rem;
+  font-family: 'Spectral SC', serif;
+  font-size: 0.75rem;
+  font-weight: 400;
+  letter-spacing: 0.25em;
+  text-transform: uppercase;
+  cursor: pointer;
+  transition: background 0.2s, transform 0.15s;
+  text-decoration: none;
+}
+.btn-primary:hover { background: var(--gold-hi); transform: translateY(-2px); }
+
+.btn-secondary {
+  background: transparent;
+  color: var(--gold);
+  border: 1px solid var(--gold-dim);
+  border-radius: 2px;
+  padding: 0.85rem 2.2rem;
+  font-family: 'Spectral SC', serif;
+  font-size: 0.75rem;
+  font-weight: 300;
+  letter-spacing: 0.25em;
+  text-transform: uppercase;
+  cursor: pointer;
+  transition: border-color 0.2s, color 0.2s, transform 0.15s;
+  text-decoration: none;
+}
+.btn-secondary:hover { border-color: var(--gold); color: var(--gold-hi); transform: translateY(-2px); }
+
+/* ── scroll indicator ── */
+.scroll-nudge {
+  position: absolute;
+  bottom: 2rem;
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  opacity: 0;
+  animation: fadeIn 2s ease 3s forwards;
+  z-index: 2;
+}
+.scroll-nudge span {
+  font-family: 'Spectral SC', serif;
+  font-size: 0.6rem;
+  letter-spacing: 0.3em;
+  color: var(--muted);
+}
+.scroll-line {
+  width: 1px; height: 38px;
+  background: linear-gradient(to bottom, var(--gold-dim), transparent);
+  animation: pulse-line 2.5s ease-in-out infinite;
+}
+@keyframes pulse-line {
+  0%,100% { opacity: 0.3; }
+  50%      { opacity: 0.9; }
+}
+
+/* ══ SECTION BASE ══ */
+section { padding: 6rem 2rem; }
+.container { max-width: 900px; margin: 0 auto; }
+.container-narrow { max-width: 660px; margin: 0 auto; }
+
+.sec-label {
+  font-family: 'Spectral SC', serif;
+  font-weight: 200;
+  font-size: 0.65rem;
+  letter-spacing: 0.4em;
+  color: var(--gold);
+  text-transform: uppercase;
+  margin-bottom: 1.2rem;
+  display: block;
+}
+
+.sec-title {
+  font-family: 'Cormorant Garamond', serif;
+  font-weight: 300;
+  font-size: clamp(1.8rem, 4vw, 2.8rem);
+  color: var(--wheat);
+  line-height: 1.2;
+  margin-bottom: 1.5rem;
+}
+
+hr.ornament {
+  border: none;
+  border-top: 1px solid var(--border);
+  margin: 4rem 0;
+  position: relative;
+}
+hr.ornament::after {
+  content: '✦';
+  position: absolute;
+  left: 50%; top: 50%;
+  transform: translate(-50%, -50%);
+  background: var(--night);
+  padding: 0 1rem;
+  color: var(--gold);
+  font-size: 0.8rem;
+  opacity: 0.5;
+}
+
+/* ══ SINOPSIS ══ */
+.synopsis-section { background: var(--deep); }
+
+.synopsis-text {
+  font-size: clamp(1rem, 2vw, 1.12rem);
+  color: var(--wheat-dim);
+  line-height: 2;
+  margin-bottom: 1.5rem;
+}
+
+.synopsis-text strong {
+  color: var(--wheat);
+  font-weight: 500;
+}
+
+.pull-quote {
+  border-left: 2px solid var(--gold);
+  padding: 0.6rem 0 0.6rem 1.6rem;
+  margin: 2.5rem 0;
+  font-family: 'Cormorant Garamond', serif;
+  font-size: clamp(1.15rem, 2.5vw, 1.4rem);
+  font-style: italic;
+  color: var(--wheat);
+  line-height: 1.7;
+}
+
+/* ══ CAPÍTULOS ══ */
+.chapters-section { background: var(--night); }
+
+.chapter-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+  gap: 1px;
+  background: var(--border);
+  border: 1px solid var(--border);
+  border-radius: var(--r);
+  overflow: hidden;
+  margin-top: 2.5rem;
+}
+
+.ch-card {
+  background: var(--card);
+  padding: 1.75rem;
+  transition: background 0.2s;
+  position: relative;
+}
+.ch-card:hover { background: #211f18; }
+
+.ch-num {
+  font-family: 'Spectral SC', serif;
+  font-weight: 200;
+  font-size: 0.6rem;
+  letter-spacing: 0.3em;
+  color: var(--gold);
+  margin-bottom: 0.6rem;
+}
+.ch-title {
+  font-family: 'Cormorant Garamond', serif;
+  font-size: 1.15rem;
+  font-weight: 400;
+  color: var(--wheat);
+  margin-bottom: 0.5rem;
+  line-height: 1.3;
+}
+.ch-desc {
+  font-size: 0.88rem;
+  color: var(--muted);
+  line-height: 1.7;
+}
+
+.ch-badge {
+  position: absolute;
+  top: 1.25rem; right: 1.25rem;
+  font-family: 'Spectral SC', serif;
+  font-size: 0.55rem;
+  letter-spacing: 0.2em;
+  padding: 3px 8px;
+  border-radius: 2px;
+}
+.badge-free {
+  background: rgba(180,148,58,0.15);
+  color: var(--gold);
+  border: 1px solid var(--gold-dim);
+}
+.badge-patron {
+  background: rgba(139,58,42,0.2);
+  color: #c87d6a;
+  border: 1px solid rgba(139,58,42,0.35);
+}
+.badge-soon {
+  background: rgba(232,223,200,0.06);
+  color: var(--muted);
+  border: 1px solid rgba(232,223,200,0.1);
+}
+
+/* ══ TIERS ══ */
+.tiers-section { background: var(--deep); }
+
+.tier-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+  gap: 1.25rem;
+  margin-top: 2.5rem;
+}
+
+.tier-card {
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: var(--r);
+  padding: 2rem 1.75rem;
+  position: relative;
+  transition: border-color 0.2s, transform 0.2s;
+}
+.tier-card:hover { border-color: var(--gold-dim); transform: translateY(-3px); }
+
+.tier-card.featured {
+  border-color: var(--gold);
+  background: #1e1b12;
+}
+.tier-card.featured::before {
+  content: 'Más popular';
+  position: absolute;
+  top: -0.65rem; left: 50%;
+  transform: translateX(-50%);
+  background: var(--gold);
+  color: var(--night);
+  font-family: 'Spectral SC', serif;
+  font-size: 0.55rem;
+  letter-spacing: 0.25em;
+  padding: 3px 12px;
+  border-radius: 2px;
+  white-space: nowrap;
+}
+
+.tier-name {
+  font-family: 'Spectral SC', serif;
+  font-weight: 300;
+  font-size: 0.65rem;
+  letter-spacing: 0.35em;
+  color: var(--gold);
+  margin-bottom: 0.6rem;
+}
+.tier-price {
+  font-family: 'Cormorant Garamond', serif;
+  font-size: 2.4rem;
+  font-weight: 300;
+  color: var(--wheat);
+  line-height: 1;
+  margin-bottom: 0.2rem;
+}
+.tier-price span {
+  font-size: 1rem;
+  color: var(--muted);
+  vertical-align: middle;
+}
+.tier-desc {
+  font-size: 0.85rem;
+  color: var(--muted);
+  margin-bottom: 1.4rem;
+  line-height: 1.7;
+}
+.tier-perks {
+  list-style: none;
+  font-size: 0.88rem;
+  color: var(--wheat-dim);
+  line-height: 1.9;
+}
+.tier-perks li::before {
+  content: '✦ ';
+  color: var(--gold);
+  font-size: 0.65rem;
+}
+
+/* ══ AUTOR / PROYECTO ══ */
+.about-section { background: var(--night); }
+
+.about-grid {
+  display: grid;
+  grid-template-columns: 1fr 2fr;
+  gap: 3rem;
+  align-items: start;
+}
+@media (max-width: 600px) {
+  .about-grid { grid-template-columns: 1fr; }
+}
+
+.author-avatar {
+  width: 100%;
+  aspect-ratio: 1;
+  border-radius: var(--r);
+  background: var(--card);
+  border: 1px solid var(--border);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5rem;
+}
+.avatar-initials {
+  font-family: 'Cormorant Garamond', serif;
+  font-size: 3rem;
+  font-weight: 300;
+  color: var(--gold);
+  font-style: italic;
+}
+.avatar-sub {
+  font-family: 'Spectral SC', serif;
+  font-size: 0.6rem;
+  letter-spacing: 0.3em;
+  color: var(--muted);
+}
+
+.about-text { font-size: 1rem; color: var(--wheat-dim); line-height: 1.95; }
+.about-text p { margin-bottom: 1.2rem; }
+.about-text p:last-child { margin-bottom: 0; }
+
+/* ══ NEWSLETTER BAR ══ */
+.email-section {
+  background: var(--surface);
+  border-top: 1px solid var(--border);
+  border-bottom: 1px solid var(--border);
+  padding: 4rem 2rem;
+  text-align: center;
+}
+
+.email-title {
+  font-family: 'Cormorant Garamond', serif;
+  font-size: clamp(1.5rem, 3vw, 2rem);
+  font-weight: 300;
+  font-style: italic;
+  color: var(--wheat);
+  margin-bottom: 0.6rem;
+}
+.email-sub {
+  font-size: 0.92rem;
+  color: var(--muted);
+  margin-bottom: 2rem;
+}
+.email-form {
+  display: flex;
+  gap: 0.75rem;
+  justify-content: center;
+  flex-wrap: wrap;
+  max-width: 480px;
+  margin: 0 auto;
+}
+.email-form input {
+  flex: 1;
+  min-width: 220px;
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: 2px;
+  padding: 0.75rem 1.2rem;
+  color: var(--wheat);
+  font-family: 'EB Garamond', serif;
+  font-size: 1rem;
+  outline: none;
+  transition: border-color 0.2s;
+}
+.email-form input::placeholder { color: var(--muted); }
+.email-form input:focus { border-color: var(--gold-dim); }
+.email-form button {
+  background: var(--gold);
+  color: var(--night);
+  border: none;
+  border-radius: 2px;
+  padding: 0.75rem 1.8rem;
+  font-family: 'Spectral SC', serif;
+  font-size: 0.7rem;
+  letter-spacing: 0.2em;
+  cursor: pointer;
+  transition: background 0.2s;
+}
+.email-form button:hover { background: var(--gold-hi); }
+
+/* ══ FOOTER ══ */
+footer {
+  background: var(--night);
+  border-top: 1px solid var(--border);
+  padding: 2.5rem 2rem;
+  text-align: center;
+}
+.footer-logo {
+  font-family: 'Cormorant Garamond', serif;
+  font-size: 1.1rem;
+  font-style: italic;
+  font-weight: 300;
+  color: var(--gold);
+  margin-bottom: 0.6rem;
+}
+.footer-links {
+  display: flex;
+  gap: 2rem;
+  justify-content: center;
+  flex-wrap: wrap;
+  margin-bottom: 1.5rem;
+}
+.footer-links a {
+  font-family: 'Spectral SC', serif;
+  font-size: 0.6rem;
+  letter-spacing: 0.25em;
+  color: var(--muted);
+  text-decoration: none;
+  transition: color 0.2s;
+}
+.footer-links a:hover { color: var(--gold); }
+.footer-copy {
+  font-size: 0.78rem;
+  color: rgba(232,223,200,0.2);
+}
+
+/* ══ NAV ══ */
+nav {
+  position: fixed;
+  top: 0; left: 0; right: 0;
+  z-index: 500;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 1.25rem 2.5rem;
+  background: rgba(8,7,5,0.75);
+  backdrop-filter: blur(12px);
+  border-bottom: 1px solid rgba(180,148,58,0.08);
+  transition: background 0.3s;
+}
+.nav-logo {
+  font-family: 'Cormorant Garamond', serif;
+  font-style: italic;
+  font-weight: 300;
+  font-size: 1.05rem;
+  color: var(--gold-hi);
+  text-decoration: none;
+}
+.nav-links {
+  display: flex;
+  gap: 2rem;
+  list-style: none;
+  align-items: center;
+}
+.nav-links a {
+  font-family: 'Spectral SC', serif;
+  font-size: 0.6rem;
+  letter-spacing: 0.3em;
+  color: var(--muted);
+  text-decoration: none;
+  transition: color 0.2s;
+}
+.nav-links a:hover { color: var(--gold); }
+.nav-links .nav-cta {
+  background: transparent;
+  border: 1px solid var(--gold-dim);
+  border-radius: 2px;
+  color: var(--gold) !important;
+  padding: 0.4rem 1rem;
+  transition: background 0.2s, border-color 0.2s !important;
+}
+.nav-links .nav-cta:hover {
+  background: rgba(180,148,58,0.1);
+  border-color: var(--gold) !important;
+}
+</style>
+</head>
+<body>
+
+<!-- ══ NAV ══ -->
+<nav>
+  <a href="#" class="nav-logo">La Señal en el Trigo</a>
+  <ul class="nav-links">
+    <li><a href="#capitulos">Capítulos</a></li>
+    <li><a href="#sinopsis">Sinopsis</a></li>
+    <li><a href="#tiers">Patreon</a></li>
+    <li><a href="https://patreon.com" class="nav-cta">Apoyar</a></li>
+  </ul>
+</nav>
+
+<!-- ══ HERO ══ -->
+<div class="hero">
+  <div class="stars-bg"></div>
+  <div class="circle-glow"></div>
+
+  <!-- Decorative crop circle rings -->
+  <svg class="crop-rings" width="500" height="500" viewBox="-250 -250 500 500" style="position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);opacity:0.12;">
+    <circle cx="0" cy="0" r="220" stroke-width="0.5" stroke-dasharray="3 22"/>
+    <circle cx="0" cy="0" r="180" stroke-width="0.5" stroke-dasharray="2 16"/>
+    <circle cx="0" cy="0" r="140" stroke-width="0.5" stroke-dasharray="2 12"/>
+    <circle cx="0" cy="0" r="100" stroke-width="0.5" stroke-dasharray="2 10"/>
+    <circle cx="0" cy="0" r="60"  stroke-width="0.5" stroke-dasharray="2 8"/>
+    <line x1="0" y1="-220" x2="0" y2="220" stroke-width="0.3" stroke-dasharray="1 8"/>
+    <line x1="-220" y1="0" x2="220" y2="0" stroke-width="0.3" stroke-dasharray="1 8"/>
+    <line x1="-156" y1="-156" x2="156" y2="156" stroke-width="0.3" stroke-dasharray="1 8"/>
+    <line x1="156" y1="-156" x2="-156" y2="156" stroke-width="0.3" stroke-dasharray="1 8"/>
+  </svg>
+
+  <div class="hero-inner">
+    <p class="serial-label">Una novela de ciencia ficción · Web serial</p>
+    <h1 class="hero-title">La Señal<br>en el <em>Trigo</em></h1>
+    <p class="hero-subtitle">Cuarenta años de mensajes. Una IA que por fin los leyó todos juntos.</p>
+    <p class="hero-hook">
+      Desde 1978, más de once mil patrones aparecieron en campos de todo el mundo. Los llamamos crop circles. Los descartamos como fraude, como arte, como ruido. Nadie los leyó como lo que eran: páginas de un libro escrito para una humanidad que todavía no existía.
+    </p>
+    <div class="cta-group">
+      <a href="#capitulos" class="btn-primary">Leer gratis — Cap. I</a>
+      <a href="#tiers" class="btn-secondary">Apoyar en Patreon</a>
+    </div>
+  </div>
+
+  <div class="scroll-nudge">
+    <span>Descubrir</span>
+    <div class="scroll-line"></div>
+  </div>
+</div>
+
+<!-- ══ SINOPSIS ══ -->
+<section class="synopsis-section" id="sinopsis">
+  <div class="container-narrow">
+    <span class="sec-label">La historia</span>
+    <h2 class="sec-title">¿Y si no éramos nosotros<br>quienes debíamos ir a ellos?</h2>
+
+    <p class="synopsis-text">
+      En 2031, <strong>SEREN</strong> —un sistema de inteligencia artificial diseñado para detectar deforestación ilegal— comete un error no programado: analiza once mil doscientas formaciones de crop circles como si fueran fragmentos de un mismo texto. El resultado desestabiliza a sus creadores: las formaciones tienen <strong>sintaxis</strong>. No correlación. Sintaxis.
+    </p>
+
+    <div class="pull-quote">
+      "No nos preguntamos si las estrellas tienen algo que decirnos. Quizás el error fue mirar hacia arriba, cuando el mensaje llevaba décadas escrito a nuestros pies."
+    </div>
+
+    <p class="synopsis-text">
+      La <strong>Dra. Amara Osei</strong>, matemática ghanesa y escéptica convicta, es convocada a un campo en Wiltshire a las cuatro de la madrugada. Lo que encontrará allí no contradice la ciencia. La obliga a usarla de una manera para la que nadie la entrenó.
+    </p>
+    <p class="synopsis-text">
+      Una novela sobre el método científico como acto de valentía. Sobre la diferencia entre ver y leer. Y sobre qué significa que el universo haya esperado cuarenta años a que construyéramos la máquina correcta.
+    </p>
+  </div>
+</section>
+
+<hr class="ornament" style="max-width:900px;margin:0 auto;">
+
+<!-- ══ CAPÍTULOS ══ -->
+<section class="chapters-section" id="capitulos">
+  <div class="container">
+    <span class="sec-label">Publicación semanal</span>
+    <h2 class="sec-title">Capítulos</h2>
+
+    <div class="chapter-grid">
+      <div class="ch-card">
+        <span class="ch-badge badge-free">Gratis</span>
+        <p class="ch-num">Capítulo I</p>
+        <p class="ch-title">Lo que no supimos leer</p>
+        <p class="ch-desc">Wiltshire, 4:22 h. La Dra. Osei llega a un campo con el teléfono apretado y el mapa sin abrir. SEREN ya encontró lo que nadie buscaba.</p>
+      </div>
+      <div class="ch-card">
+        <span class="ch-badge badge-free">Gratis</span>
+        <p class="ch-num">Capítulo II</p>
+        <p class="ch-title">La gramática del silencio</p>
+        <p class="ch-desc">El mensaje tiene estructura. Amara y Magnus reconstruyen el orden correcto: no cronológico, sino estelar. La primera frase lleva cuatro décadas esperando.</p>
+      </div>
+      <div class="ch-card">
+        <span class="ch-badge badge-free">Gratis</span>
+        <p class="ch-num">Capítulo III</p>
+        <p class="ch-title">Números que no inventamos</p>
+        <p class="ch-desc">Los primeros elementos del mensaje son matemática pura. Primos. Series. El problema: la secuencia termina con una variable que depende de algo biológico.</p>
+      </div>
+      <div class="ch-card">
+        <span class="ch-badge badge-patron">Patreon</span>
+        <p class="ch-num">Capítulo IV</p>
+        <p class="ch-title">El archivo de Walczak</p>
+        <p class="ch-desc">Un astrónomo polaco lleva cuarenta años guardando datos que nadie quería. Su colección contiene la pieza que SEREN no encontró.</p>
+      </div>
+      <div class="ch-card">
+        <span class="ch-badge badge-patron">Patreon</span>
+        <p class="ch-num">Capítulo V</p>
+        <p class="ch-title">Lo que el cerebro puede hacer</p>
+        <p class="ch-desc">El mensaje no describe tecnología. Describe neurología. El protocolo no requiere una máquina. Requiere un estado mental que la humanidad alcanza, a veces, sin saberlo.</p>
+      </div>
+      <div class="ch-card">
+        <span class="ch-badge badge-soon">Próximamente</span>
+        <p class="ch-num">Capítulo VI</p>
+        <p class="ch-title">La votación</p>
+        <p class="ch-desc">Para activar el protocolo se necesita una decisión global. Como siempre en la historia, el problema no es técnico. Es político. Es humano. Es miedo.</p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ══ TIERS ══ -->
+<section class="tiers-section" id="tiers">
+  <div class="container">
+    <span class="sec-label">Patreon</span>
+    <h2 class="sec-title">Apoya la señal</h2>
+
+    <div class="tier-grid">
+
+      <div class="tier-card">
+        <p class="tier-name">Observador</p>
+        <p class="tier-price">$3 <span>/ mes</span></p>
+        <p class="tier-desc">Para quienes quieren que la historia exista.</p>
+        <ul class="tier-perks">
+          <li>Capítulos gratuitos</li>
+          <li>Acceso al archivo de notas del autor</li>
+          <li>Newsletter mensual</li>
+        </ul>
+      </div>
+
+      <div class="tier-card featured">
+        <p class="tier-name">Astrónomo</p>
+        <p class="tier-price">$7 <span>/ mes</span></p>
+        <p class="tier-desc">Lectura anticipada y el proceso completo.</p>
+        <ul class="tier-perks">
+          <li>Todos los capítulos (inc. exclusivos)</li>
+          <li>Capítulos con 2 semanas de anticipo</li>
+          <li>Notas de ciencia por capítulo</li>
+          <li>Proceso de escritura con IA</li>
+          <li>Acceso al servidor de Discord</li>
+        </ul>
+      </div>
+
+      <div class="tier-card">
+        <p class="tier-name">Walczak</p>
+        <p class="tier-price">$15 <span>/ mes</span></p>
+        <p class="tier-desc">Para los que quieren construir esto junto a mí.</p>
+        <ul class="tier-perks">
+          <li>Todo del nivel Astrónomo</li>
+          <li>Voto en decisiones narrativas</li>
+          <li>Borradores y versiones descartadas</li>
+          <li>Crédito en el libro publicado</li>
+          <li>Sesión mensual Q&A en vivo</li>
+        </ul>
+      </div>
+
+    </div>
+  </div>
+</section>
+
+<!-- ══ ABOUT ══ -->
+<section class="about-section" id="about">
+  <div class="container">
+    <div class="about-grid">
+      <div class="author-avatar">
+        <p class="avatar-initials">Au</p>
+        <p class="avatar-sub">Autor</p>
+      </div>
+      <div>
+        <span class="sec-label">El proyecto</span>
+        <h2 class="sec-title" style="font-size:1.8rem;margin-bottom:1.2rem;">Una novela escrita<br>con inteligencia artificial</h2>
+        <div class="about-text">
+          <p>Esta novela nació de una pregunta: ¿qué ocurriría si una IA analizara todos los crop circles documentados como si fueran fragmentos de un mismo texto? La respuesta requirió dos cosas: conocimiento científico real y una voz narrativa capaz de sostener la pregunta sin aplastarla con una respuesta fácil.</p>
+          <p>Carl Sagan lo hizo en <em>Contact</em>. Aquí intentamos hacer algo parecido en 2031, con los instrumentos de 2031: inteligencia artificial, análisis de datos masivos y la misma convicción de que el escepticismo y el asombro no son enemigos.</p>
+          <p>Cada capítulo está escrito con Claude, revisado contra fuentes científicas reales, y editado con la misma pregunta que Sagan se hacía: ¿esto es verdad, o solo suena bien?</p>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ══ EMAIL ══ -->
+<div class="email-section">
+  <p class="email-title">El mensaje llega cada semana</p>
+  <p class="email-sub">Nuevo capítulo cada martes. Sin algoritmos. Directamente a tu correo.</p>
+  <div class="email-form">
+    <input type="email" placeholder="tu@correo.com" />
+    <button type="submit">Suscribir</button>
+  </div>
+</div>
+
+<!-- ══ FOOTER ══ -->
+<footer>
+  <p class="footer-logo">La Señal en el Trigo</p>
+  <ul class="footer-links">
+    <li><a href="#capitulos">Capítulos</a></li>
+    <li><a href="#sinopsis">Sinopsis</a></li>
+    <li><a href="#tiers">Patreon</a></li>
+    <li><a href="#">Contacto</a></li>
+  </ul>
+  <p class="footer-copy">© 2031 · Novela de ciencia ficción · Todos los derechos reservados</p>
+</footer>
+
+</body>
+</html>
