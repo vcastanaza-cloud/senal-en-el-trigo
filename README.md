@@ -63,6 +63,3 @@ La novela está escrita con inteligencia artificial (Claude), verificada contra 
 *© 2031 · Novela de ciencia ficción · Todos los derechos reservados*
 en sintaxis", es la más perturbadora del capítulo. La IA revela; los humanos interpretan.
 
-Quieres sabes qué sigue?  
-
-Suscribete!!
